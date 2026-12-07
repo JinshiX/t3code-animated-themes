@@ -1,0 +1,10 @@
+{
+  "name": "t3code-animated-themes",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Turn Wallpaper Engine scenes, videos, GIFs, or images into native animated WebP themes for T3 Code with zero core code changes.",
+  "dependencies": {
+    "webwallgl": "^3.0.0"
+  }
+}
