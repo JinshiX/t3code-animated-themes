@@ -94,7 +94,7 @@ python3 scripts/t3wp.py --css-only \
 | `--clean-widgets` / `--no-clean-widgets` | enabled | Auto-hide clock/date/media widgets from `project.json` |
 | `--list-props` | off | List all configurable properties of a Wallpaper Engine folder |
 | `--css-only` | off | Update CSS/colors of an existing theme without re-rendering WebP |
-| `--header-style <mode>` | `solid` | Top chat header style: `solid`, `glass` (frosted over wallpaper), or `transparent` (wallpaper extends to top edge) |
+| `--header-style <mode>` | `transparent` | Top chat header style: `transparent` (wallpaper extends to top edge), `glass` (frosted over wallpaper), or `solid` |
 | `--keep-context-strip` | off | Keep T3 Code's default opaque background under the composer |
 | `--activate` | off | Run `t3 theme set <id>` after publishing |
 

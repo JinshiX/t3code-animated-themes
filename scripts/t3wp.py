@@ -373,7 +373,7 @@ def build_css(
     wp_brightness: float = 0.88,
     wp_saturate: float = 1.12,
     clean_context_strip: bool = True,
-    header_style: str = "solid",
+    header_style: str = "transparent",
 ) -> str:
     if header_style in ("glass", "transparent"):
         bg_selector = ':has(> [data-workspace-area="conversation"])'
@@ -543,7 +543,7 @@ def parse_args():
         "--header-style",
         choices=("solid", "glass", "transparent"),
         default=None,
-        help="Top chat header style: solid (default), glass (frosted over wallpaper), or transparent (wallpaper extends to top edge)",
+        help="Top chat header style: transparent (default, wallpaper extends to top edge), glass (frosted over wallpaper), or solid",
     )
     p.add_argument(
         "--keep-context-strip",
@@ -730,7 +730,7 @@ def main():
             wp_brightness=0.88 if args.brightness is None else args.brightness,
             wp_saturate=1.12 if args.saturate is None else args.saturate,
             clean_context_strip=True if args.keep_context_strip is None else not args.keep_context_strip,
-            header_style="solid" if args.header_style is None else args.header_style,
+            header_style="transparent" if args.header_style is None else args.header_style,
         ),
     }
 
