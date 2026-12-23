@@ -48,13 +48,14 @@ What this does automatically:
 
 ### 3. Fast tuning without re-rendering (`--css-only`)
 
-If the user asks to change opacity, blur, brightness, saturation, or palette colors after seeing the theme, **do not re-render the WebP** — update the theme JSON in 0.1s with `--css-only`:
+If the user asks to change opacity, blur, brightness, saturation, header style (`--header-style solid|glass|transparent`), or palette colors after seeing the theme, **do not re-render the WebP** — update the theme JSON in 0.1s with `--css-only` (omitted flags preserve existing settings):
 
 ```bash
 python3 scripts/t3wp.py --css-only --id persona3-reload \
   --opacity 0.22 \
   --blur 2px \
   --brightness 0.85 \
+  --header-style glass \
   --activate
 ```
 

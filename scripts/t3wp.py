@@ -373,7 +373,20 @@ def build_css(
     wp_brightness: float = 0.88,
     wp_saturate: float = 1.12,
     clean_context_strip: bool = True,
+    header_style: str = "solid",
 ) -> str:
+    if header_style in ("glass", "transparent"):
+        bg_selector = ':has(> [data-workspace-area="conversation"])'
+        extra_conv_transparent = """
+[data-workspace-area="conversation"] {
+  background: transparent !important;
+  background-color: transparent !important;
+}
+"""
+    else:
+        bg_selector = '[data-workspace-area="conversation"]'
+        extra_conv_transparent = ""
+
     css = f"""/* === Wallpaper Controls (tune opacity / blur / brightness here) === */
 :root {{
   --wp-opacity: {wp_opacity};
@@ -383,12 +396,12 @@ def build_css(
 }}
 
 /* Animated wallpaper behind the conversation area without affecting text clarity */
-[data-workspace-area="conversation"] {{
+{bg_selector} {{
   position: relative;
   isolation: isolate;
 }}
 
-[data-workspace-area="conversation"]::before {{
+{bg_selector}::before {{
   content: "";
   position: absolute;
   inset: 0;
@@ -401,7 +414,7 @@ def build_css(
 }}
 
 /* Subtle edge vignette so center text stays crisp and easy to read */
-[data-workspace-area="conversation"]::after {{
+{bg_selector}::after {{
   content: "";
   position: absolute;
   inset: 0;
@@ -413,6 +426,28 @@ def build_css(
     color-mix(in srgb, var(--background, #0b101a) 55%, transparent) 100%
   );
 }}
+{extra_conv_transparent}"""
+    if header_style == "glass":
+        css += """
+/* Frosted glass header so the wallpaper extends seamlessly to the top edge */
+[data-chat-header] {
+  background: color-mix(in srgb, var(--background, #0b101a) 42%, transparent) !important;
+  backdrop-filter: blur(12px) saturate(1.15) !important;
+  -webkit-backdrop-filter: blur(12px) saturate(1.15) !important;
+  border-bottom-color: color-mix(in srgb, var(--foreground, #ffffff) 8%, transparent) !important;
+}
+"""
+    elif header_style == "transparent":
+        css += """
+/* Fully transparent header so the wallpaper extends seamlessly to the top edge */
+[data-chat-header] {
+  background: transparent !important;
+  background-color: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border-bottom-color: transparent !important;
+  box-shadow: none !important;
+}
 """
     if clean_context_strip:
         css += """
@@ -432,13 +467,14 @@ def build_css(
 
 
 def parse_existing_css_settings(css_text: str) -> dict:
-    """Extract existing --wp-* CSS variables and context-strip setting from theme CSS."""
+    """Extract existing --wp-* CSS variables, header style, and context-strip setting from theme CSS."""
     settings = {
         "opacity": 0.28,
         "blur": "1.5px",
         "brightness": 0.88,
         "saturate": 1.12,
         "clean_context_strip": True,
+        "header_style": "solid",
     }
     if not css_text:
         return settings
@@ -455,6 +491,8 @@ def parse_existing_css_settings(css_text: str) -> dict:
     if m_sa:
         settings["saturate"] = float(m_sa.group(1))
     settings["clean_context_strip"] = 'composer-context-strip' in css_text
+    if '[data-chat-header]' in css_text:
+        settings["header_style"] = "glass" if "backdrop-filter: blur(" in css_text else "transparent"
     return settings
 
 
@@ -500,6 +538,12 @@ def parse_args():
         action=argparse.BooleanOptionalAction,
         default=True,
         help="Auto-hide clock/date/media widgets in Wallpaper Engine scenes (default: enabled)",
+    )
+    p.add_argument(
+        "--header-style",
+        choices=("solid", "glass", "transparent"),
+        default=None,
+        help="Top chat header style: solid (default), glass (frosted over wallpaper), or transparent (wallpaper extends to top edge)",
     )
     p.add_argument(
         "--keep-context-strip",
@@ -551,12 +595,14 @@ def main():
             if args.keep_context_strip is None
             else not args.keep_context_strip
         )
+        header_style = existing["header_style"] if args.header_style is None else args.header_style
         theme_obj["css"] = build_css(
             wp_opacity=wp_opacity,
             wp_blur=wp_blur,
             wp_brightness=wp_brightness,
             wp_saturate=wp_saturate,
             clean_context_strip=clean_context_strip,
+            header_style=header_style,
         )
         write_theme_json_atomic(themes_dir, args.theme_id, theme_obj)
         print(f"[{args.theme_id}] Updated CSS/colors -> {json_path}")
@@ -684,6 +730,7 @@ def main():
             wp_brightness=0.88 if args.brightness is None else args.brightness,
             wp_saturate=1.12 if args.saturate is None else args.saturate,
             clean_context_strip=True if args.keep_context_strip is None else not args.keep_context_strip,
+            header_style="solid" if args.header_style is None else args.header_style,
         ),
     }
 
