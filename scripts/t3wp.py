@@ -287,22 +287,47 @@ def encode_animated_webp(
 
     # Fallback: Pillow save_all WebP (if compiled with webp_anim)
     try:
+        qualities = [q for q in (start_quality, 66, 56, 46, 36) if q <= start_quality]
+        if start_quality not in qualities:
+            qualities.insert(0, start_quality)
+
         imgs = [Image.open(f).convert("RGB") for f in frames]
+        for q in qualities:
+            tmp_out = out_webp.with_suffix(".tmp.webp")
+            imgs[0].save(
+                tmp_out,
+                format="WEBP",
+                save_all=True,
+                append_images=imgs[1:],
+                duration=delay_ms,
+                loop=0,
+                quality=q,
+                method=4,
+            )
+            size = tmp_out.stat().st_size
+            print(f"  Pillow WebP q={q}: {size / (1024 * 1024):.2f} MB ({len(frames)} frames)")
+            if size <= max_bytes:
+                os.replace(tmp_out, out_webp)
+                return size, q, len(frames)
+            tmp_out.unlink(missing_ok=True)
+
+        # Subsample every 2nd frame if still over budget
+        sub_imgs = imgs[::2]
         tmp_out = out_webp.with_suffix(".tmp.webp")
-        imgs[0].save(
+        sub_imgs[0].save(
             tmp_out,
             format="WEBP",
             save_all=True,
-            append_images=imgs[1:],
-            duration=delay_ms,
+            append_images=sub_imgs[1:],
+            duration=delay_ms * 2,
             loop=0,
-            quality=start_quality,
+            quality=52,
             method=4,
         )
         size = tmp_out.stat().st_size
         os.replace(tmp_out, out_webp)
-        print(f"  Pillow WebP q={start_quality}: {size / (1024 * 1024):.2f} MB ({len(frames)} frames)")
-        return size, start_quality, len(frames)
+        print(f"  Pillow WebP subsampled q=52: {size / (1024 * 1024):.2f} MB ({len(sub_imgs)} frames)")
+        return size, 52, len(sub_imgs)
     except Exception as exc:
         raise RuntimeError(
             "img2webp not found and Pillow animated WebP fallback failed. "
@@ -406,6 +431,33 @@ def build_css(
     return css
 
 
+def parse_existing_css_settings(css_text: str) -> dict:
+    """Extract existing --wp-* CSS variables and context-strip setting from theme CSS."""
+    settings = {
+        "opacity": 0.28,
+        "blur": "1.5px",
+        "brightness": 0.88,
+        "saturate": 1.12,
+        "clean_context_strip": True,
+    }
+    if not css_text:
+        return settings
+    m_op = re.search(r"--wp-opacity\s*:\s*([0-9.]+)\s*;", css_text)
+    if m_op:
+        settings["opacity"] = float(m_op.group(1))
+    m_bl = re.search(r"--wp-blur\s*:\s*([^;]+)\s*;", css_text)
+    if m_bl:
+        settings["blur"] = m_bl.group(1).strip()
+    m_br = re.search(r"--wp-brightness\s*:\s*([0-9.]+)\s*;", css_text)
+    if m_br:
+        settings["brightness"] = float(m_br.group(1))
+    m_sa = re.search(r"--wp-saturate\s*:\s*([0-9.]+)\s*;", css_text)
+    if m_sa:
+        settings["saturate"] = float(m_sa.group(1))
+    settings["clean_context_strip"] = 'composer-context-strip' in css_text
+    return settings
+
+
 def write_theme_json_atomic(themes_dir: Path, theme_id: str, theme_obj: dict) -> Path:
     themes_dir.mkdir(parents=True, exist_ok=True)
     json_path = themes_dir / f"{theme_id}.json"
@@ -435,10 +487,10 @@ def parse_args():
     p.add_argument("--warmup", type=float, default=2.0, help="Warmup seconds for scene.pkg WebGL capture (default: 2.0)")
     p.add_argument("--quality", type=int, default=76, help="Starting WebP lossy quality 1-100 (default: 76)")
     p.add_argument("--max-mb", type=float, default=15.2, help="Max WebP size in MB (T3 Code limit is 16 MB; default: 15.2)")
-    p.add_argument("--opacity", type=float, default=0.28, help="Wallpaper opacity 0.0-1.0 (default: 0.28)")
-    p.add_argument("--blur", default="1.5px", help="CSS blur filter (default: 1.5px)")
-    p.add_argument("--brightness", type=float, default=0.88, help="CSS brightness multiplier (default: 0.88)")
-    p.add_argument("--saturate", type=float, default=1.12, help="CSS saturation multiplier (default: 1.12)")
+    p.add_argument("--opacity", type=float, default=None, help="Wallpaper opacity 0.0-1.0 (default: 0.28)")
+    p.add_argument("--blur", default=None, help="CSS blur filter (default: 1.5px)")
+    p.add_argument("--brightness", type=float, default=None, help="CSS brightness multiplier (default: 0.88)")
+    p.add_argument("--saturate", type=float, default=None, help="CSS saturation multiplier (default: 1.12)")
     p.add_argument("--canvas", help="Override dark canvas hex color (e.g. #0d161e)")
     p.add_argument("--accent", help="Override accent hex color (e.g. #2895f6)")
     p.add_argument("--selection", help="Override terminalSelection hex color")
@@ -451,7 +503,8 @@ def parse_args():
     )
     p.add_argument(
         "--keep-context-strip",
-        action="store_true",
+        action=argparse.BooleanOptionalAction,
+        default=None,
         help="Keep T3 Code's default opaque background on the composer context strip",
     )
     p.add_argument("--chrome", default="", help="Path to Chrome/Chromium binary (auto-detected if omitted)")
@@ -488,17 +541,28 @@ def main():
             theme_obj["accent"] = args.accent
         if args.selection:
             theme_obj.setdefault("colors", {})["terminalSelection"] = args.selection
+        existing = parse_existing_css_settings(theme_obj.get("css", ""))
+        wp_opacity = existing["opacity"] if args.opacity is None else args.opacity
+        wp_blur = existing["blur"] if args.blur is None else args.blur
+        wp_brightness = existing["brightness"] if args.brightness is None else args.brightness
+        wp_saturate = existing["saturate"] if args.saturate is None else args.saturate
+        clean_context_strip = (
+            existing["clean_context_strip"]
+            if args.keep_context_strip is None
+            else not args.keep_context_strip
+        )
         theme_obj["css"] = build_css(
-            wp_opacity=args.opacity,
-            wp_blur=args.blur,
-            wp_brightness=args.brightness,
-            wp_saturate=args.saturate,
-            clean_context_strip=not args.keep_context_strip,
+            wp_opacity=wp_opacity,
+            wp_blur=wp_blur,
+            wp_brightness=wp_brightness,
+            wp_saturate=wp_saturate,
+            clean_context_strip=clean_context_strip,
         )
         write_theme_json_atomic(themes_dir, args.theme_id, theme_obj)
         print(f"[{args.theme_id}] Updated CSS/colors -> {json_path}")
-        if args.activate and shutil.which("t3"):
-            subprocess.run(["t3", "theme", "set", args.theme_id], check=True)
+        t3_bin = shutil.which("t3")
+        if args.activate and t3_bin:
+            subprocess.run([t3_bin, "theme", "set", args.theme_id], check=True)
         return
 
     if not args.input:
@@ -615,11 +679,11 @@ def main():
             "terminalSelection": args.selection or palette["terminalSelection"],
         },
         "css": build_css(
-            wp_opacity=args.opacity,
-            wp_blur=args.blur,
-            wp_brightness=args.brightness,
-            wp_saturate=args.saturate,
-            clean_context_strip=not args.keep_context_strip,
+            wp_opacity=0.28 if args.opacity is None else args.opacity,
+            wp_blur="1.5px" if args.blur is None else args.blur,
+            wp_brightness=0.88 if args.brightness is None else args.brightness,
+            wp_saturate=1.12 if args.saturate is None else args.saturate,
+            clean_context_strip=True if args.keep_context_strip is None else not args.keep_context_strip,
         ),
     }
 
@@ -628,8 +692,9 @@ def main():
     print(f"[{theme_id}] Published -> {json_path}")
 
     if args.activate:
-        if shutil.which("t3"):
-            subprocess.run(["t3", "theme", "set", theme_id], check=True)
+        t3_bin = shutil.which("t3")
+        if t3_bin:
+            subprocess.run([t3_bin, "theme", "set", theme_id], check=True)
         else:
             print("Note: `t3` CLI not found in PATH; select the theme in Settings -> Appearance.")
 

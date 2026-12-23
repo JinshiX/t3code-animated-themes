@@ -51,7 +51,6 @@ function findWebWallGL(explicitPath) {
     explicitPath,
     path.join(REPO_ROOT, "node_modules", "webwallgl", "webwallgl.global.min.js"),
     path.join(process.cwd(), "node_modules", "webwallgl", "webwallgl.global.min.js"),
-    path.join(os.homedir(), ".dsh", "profiles", "web", "node_modules", "webwallgl", "webwallgl.global.min.js"),
   ].filter(Boolean);
 
   for (const p of candidates) {
@@ -377,7 +376,13 @@ const server = http.createServer((req, res) => {
   if (url.pathname.startsWith("/wp/")) {
     const rel = decodeURIComponent(url.pathname.slice(4));
     const filePath = path.resolve(WP_DIR, rel);
-    if (!filePath.startsWith(WP_DIR) || !fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
+    const relFromWp = path.relative(WP_DIR, filePath);
+    if (
+      relFromWp.startsWith("..") ||
+      path.isAbsolute(relFromWp) ||
+      !fs.existsSync(filePath) ||
+      fs.statSync(filePath).isDirectory()
+    ) {
       res.writeHead(404);
       res.end("Not found");
       return;
